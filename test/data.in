@@ -7,7 +7,7 @@
 .25
 -.25
 -.5
-10.0 1.0 2 2				            *A, B, NX, NY*
+100.0 10.0 10 10				            *A, B, NX, NY*
 2 1 0 0									     *Actual BC*
 1 0 0 0								        *Plane-Stress BC*
 0.0 0.0								        *Rx Ry
@@ -15,7 +15,7 @@
 0.0 0.0	  			                         *Damage : OMEGA1, OMEGA2
 1	 				                         *Follower Force Inclusion Param*
 1							                 *Loading Type*
-10							                 *NPATCH
+5							                 *NPATCH
 0.0	   					                     *ALPHA*
 0						                     *No. of Bolotin Resonance*
 0

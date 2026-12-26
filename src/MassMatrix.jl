@@ -1,3 +1,6 @@
+# Specific weight / g, as hard-coded in MASS of plane.f
+const DENSITY = 2.8E-5/9810
+
 function mass(xl::Vector{Float64}, yl::Vector{Float64}, th::Float64)
     # xl and yl: x and y-coordinates of nodes in an element
     GP = fill(0.0, 2)
@@ -47,10 +50,7 @@ function mass(xl::Vector{Float64}, yl::Vector{Float64}, th::Float64)
     ss = fill(0.0, (5, 5))
     # Initialize ss matrix which contains terms that are functions of density and panel thickness   
 
-    # Specific weight
-	spwt::Float64 = 2.8E-5
-	# Density
-	rho::Float64 = spwt/9810	
+    rho = DENSITY
     # Explicitly define diagonal terms (trace) of ss matrix  
     ss[1,1]=rho*th
     ss[2,2]=rho*th

@@ -1,3 +1,180 @@
 using Test
+using LinearAlgebra
+using CompositeDyna
 
-@test true
+# Files in test/reference were written by plane.f for the same inputs:
+#   flat    - 0/90/0, 10×1, 2×2 mesh, clamped/simply supported/free/free
+#   curved  - 45/-30/10, 10×6, 4×3 mesh, same supports, a/Rx=0.2, b/Ry=0.3
+#   plate10 - last deck in test/data.in (0/90/0, 10×10, 10×10 mesh, simply supported)
+# Plane stress references (NTYPE, NPATCH, plane stress supports left/right/top/bottom):
+#   edge    - 1, 5, 1 0 0 0: test/data.in (100×10, 10×10 mesh)
+#   central - 2, 1, 2 0 0 0: 10×6, 4×4 mesh
+#   point   - 3, 2, 1 0 0 1: 10×6, 4×4 mesh
+#   split   - 4, 1, 0 0 0 0: 10×6, 4×4 mesh
+#   laminate - as central, but from a copy of plane.f changed to use the laminate
+#              stiffness CC(1:3,1:3)/TH, layup 45/-30/10
+reference(name) = parse.(Float64, split(read(joinpath(@__DIR__, "reference", name), String)))
+relerr(a, b) = maximum(abs.(a .- b))/maximum(abs.(b))
+
+const TOL = 1e-6      # plane.f has some single precision constants
+const FREQTOL = 1e-4  # subspace iteration converges to 1e-5
+
+zpos = [0.5, 0.25, -0.25, -0.5]
+Cflat = CompositeDyna.composit(3, [0.0, 90.0, 0.0], zpos, 40.0, 1.0, 0.25, 0.6, 0.6, 0.5)
+Ccurved = CompositeDyna.composit(3, [45.0, -30.0, 10.0], zpos, 40.0, 1.0, 0.25, 0.6, 0.6, 0.5)
+
+# Local node coordinates of a dx × dy element
+coords(dx, dy) = ([0, dx, dx, 0, dx/2, dx, dx/2, 0], [0, 0, dy, dy, 0, dy/2, dy, dy/2])
+
+function frequencies(model, bc, th, e22, pr12)
+    ω, _ = CompositeDyna.freevibration(model[1:5]...)
+    return ω[1:10] .* CompositeDyna.freqfactor(2, bc, th, e22, pr12)
+end
+
+@testset "CompositeDyna" begin
+    @testset "Element matrices" begin
+        ek = CompositeDyna.bstif(Cflat, coords(5.0, 0.5)..., 1.0E20, 1.0E20)
+        @test relerr(vec(ek'), reference("flat_EK.txt")) < TOL
+        em = CompositeDyna.mass(coords(5.0, 0.5)..., 1.0)
+        @test relerr(vec(em'), reference("flat_EM.txt")) < TOL
+        ek = CompositeDyna.bstif(Ccurved, coords(2.5, 2.0)..., 10.0/0.2, 6.0/0.3)
+        @test relerr(vec(ek'), reference("curved_EK.txt")) < TOL
+    end
+
+    flat = CompositeDyna.geo(Cflat, 10.0, 1.0, 1.0, 2, 2, 2, 1, 0, 0, 1, 0, 0, 0)
+
+    @testset "Global stiffness" begin
+        @test relerr(flat[1], reference("flat_GK.txt")) < TOL
+    end
+
+    @testset "Free vibration" begin
+        @test frequencies(flat, 1.0, 1.0, 1.0, 0.25) ≈ reference("flat_freq.txt") rtol=FREQTOL
+
+        curved = CompositeDyna.geo(Ccurved, 10.0, 6.0, 1.0, 4, 3, 2, 1, 0, 0, 1, 0, 0, 0;
+            radx=10.0/0.2, rady=6.0/0.3)
+        @test frequencies(curved, 6.0, 1.0, 1.0, 0.25) ≈ reference("curved_freq.txt") rtol=FREQTOL
+
+        C = CompositeDyna.composit(3, [0.0, 90.0, 0.0], [0.05, 0.025, -0.025, -0.05],
+            175.0, 7.0, 0.25, 3.5, 3.5, 1.4)
+        plate = CompositeDyna.geo(C, 10.0, 10.0, 0.1, 10, 10, 1, 1, 1, 1, 0, 0, 0, 0)
+        @test frequencies(plate, 10.0, 0.1, 7.0, 0.25) ≈ reference("plate10_freq.txt") rtol=FREQTOL
+
+        # Mode shapes satisfy K*x = ω²*M*x and are mass normalised
+        gk, gm, nbig, nsky, cht = flat
+        K = Symmetric(CompositeDyna.Sky2Mat(gk, nbig, nsky, cht))
+        M = Symmetric(CompositeDyna.Sky2Mat(gm, nbig, nsky, cht))
+        ω, X = CompositeDyna.freevibration(gk, gm, nbig, nsky, cht; nmodes=10)
+        @test size(X) == (nbig, 10)
+        @test X'*M*X ≈ I atol=1e-6
+        @test X'*K*X ≈ Diagonal(ω.^2) rtol=1e-6
+
+        # Simply supported on two opposite edges only: free to slide along y
+        loose = CompositeDyna.geo(Cflat, 10.0, 1.0, 1.0, 2, 2, 1, 1, 0, 0, 0, 0, 0, 0)
+        @test_throws ErrorException CompositeDyna.freevibration(loose[1:5]...)
+    end
+
+    @testset "Static solver" begin
+        gk, _, nbig, nsky, cht = flat
+        K = Symmetric(CompositeDyna.Sky2Mat(gk, nbig, nsky, cht))
+        nds, _ = CompositeDyna.CadNum(cht, nbig, nsky)
+        x = collect(1.0:nbig)
+        @test CompositeDyna.pasolv(copy(gk), K*x, nds, nbig) ≈ x rtol=1e-6
+        @test_throws ErrorException CompositeDyna.pasolv([-1.0], [1.0], [1, 2], 1)
+    end
+
+    @testset "Plane stress" begin
+        small(sup...) = CompositeDyna.geo(Cflat, 10.0, 6.0, 1.0, 4, 4, 2, 1, 0, 0, sup...)[6]
+        # Fortran writes one line of σx, σy, τxy per Gauss point, element by element
+        fortran(name) = permutedims(reshape(reference(name), 3, 2, 2, :), (4, 3, 2, 1))
+        iso = CompositeDyna.pconstitutive(0.25, 1.0)    # as in plane.f
+        solve(mesh, ntype, npatch, c=iso) = CompositeDyna.planestress(mesh,
+            CompositeDyna.edgeload(mesh, ntype, npatch)[1], 1.0, c)
+
+        ek = CompositeDyna.pstif(coords(2.5, 1.5)..., 1.0, iso)
+        @test relerr(vec(ek), reference("central_EKP.txt")) < TOL
+
+        plate = CompositeDyna.geo(Cflat, 100.0, 10.0, 1.0, 10, 10, 2, 1, 0, 0, 1, 0, 0, 0)
+        @test frequencies(plate, 10.0, 1.0, 1.0, 0.25) ≈ reference("edge_freq.txt") rtol=FREQTOL
+        for (name, mesh, ntype, npatch) in (("edge", plate[6], 1, 5), ("central", small(2, 0, 0, 0), 2, 1),
+                ("point", small(1, 0, 0, 1), 3, 2), ("split", small(0, 0, 0, 0), 4, 1))
+            stress, _ = solve(mesh, ntype, npatch)
+            err = relerr(stress, fortran(name*"_STRES.txt"))
+            println(name, ": largest stress difference from plane.f = ", err)
+            @test err < TOL
+        end
+
+        # Laminate stiffness, 45/-30/10
+        claminate = CompositeDyna.plaminate(Ccurved, 1.0)
+        stress, _ = solve(small(2, 0, 0, 0), 2, 1, claminate)
+        @test relerr(stress, fortran("laminate_STRES.txt")) < TOL
+        # For an isotropic material both options must agree, for any thickness
+        C = CompositeDyna.composit(1, [0.0], [0.1, -0.1], 70.0, 70.0, 0.3, 70/2.6, 70/2.6, 70/2.6)
+        @test CompositeDyna.plaminate(C, 0.2) ≈ CompositeDyna.pconstitutive(0.3, 70.0)
+
+        # Load over the full width: uniform σx = 1/(width × thickness), and
+        # end displacement = σx × length / E
+        for sup in ((0, 0, 0, 0), (1, 0, 0, 0))
+            mesh = small(sup...)
+            stress, disp = solve(mesh, 1, 4)
+            @test stress[:,:,:,1] ≈ fill(1/6, 16, 2, 2)
+            @test maximum(abs.(stress[:,:,:,2:3])) < 1e-10
+            # Measured along the bottom edge, so a rigid rotation has no effect
+            @test disp[mesh.nelmat[4,2],1] - disp[mesh.nelmat[1,1],1] ≈ 10/6
+            stress, _ = solve(mesh, 1, 4, claminate)
+            @test stress[:,:,:,1] ≈ fill(1/6, 16, 2, 2)
+        end
+
+        mesh = small(1, 0, 0, 0)
+        @test CompositeDyna.edgeload(mesh, 4, 1)[2] == 0.5
+        for (ntype, npatch) in ((1, 5), (2, 3), (3, 6), (4, 3), (1, 0), (5, 1))
+            @test_throws ErrorException CompositeDyna.edgeload(mesh, ntype, npatch)
+        end
+        # A vertical load is not balanced if nothing holds the plate in y
+        load = zeros(length(mesh.xnode), 2)
+        load[1,2] = 1.0
+        @test_throws ErrorException CompositeDyna.planestress(mesh, load, 1.0, iso)
+    end
+
+    # Critical loads from plane.f (*_iso_crit.txt) and from the copy that uses the
+    # laminate stiffness (*_laminate_crit.txt), both with the corrected SSTIF:
+    #   edge   - test/data.in (100×10, 10×10 mesh), NTYPE 1, NPATCH 5
+    #   square - 0/90/0, 10×10×0.1, 10×10 mesh, simply supported, NTYPE 1, NPATCH 2
+    #   curved - 45/-30/10, 10×6×0.2, 4×4 mesh, a/Rx=0.2, b/Ry=0.3, NTYPE 2, NPATCH 1
+    # Only one value is kept for square_iso: the next ones from plane.f are not
+    # real eigenvalues (its subspace iteration has not converged for them).
+    @testset "Buckling" begin
+        function critical(C, a, b, th, nx, ny, sup, ntype, npatch, plane; e22=1.0, pr12=0.25, iatype=2, curv...)
+            gk, _, nbig, nsky, cht, mesh = CompositeDyna.geo(C, a, b, th, nx, ny, sup...; curv...)
+            load, _ = CompositeDyna.edgeload(mesh, ntype, npatch)
+            stress, _ = CompositeDyna.planestress(mesh, load, th, plane)
+            pcr, modes = CompositeDyna.buckling(gk, nbig, nsky, cht, mesh, stress, th; nmodes=5)
+            @test size(modes) == (nbig, 5)
+            @test issorted(pcr) && all(>(0), pcr)
+            return pcr*CompositeDyna.critfactor(iatype, a, th, e22, pr12)
+        end
+        iso = CompositeDyna.pconstitutive(0.25, 1.0)
+        layup(ori, z) = CompositeDyna.composit(3, ori, z*zpos, 40.0, 1.0, 0.25, 0.6, 0.6, 0.5)
+        Csquare = layup([0.0, 90.0, 0.0], 0.1)
+        Cshell = layup([45.0, -30.0, 10.0], 0.2)
+
+        for (option, material) in (("iso", (C, th) -> iso), ("laminate", CompositeDyna.plaminate))
+            edge = critical(Cflat, 100.0, 10.0, 1.0, 10, 10, (2, 1, 0, 0, 1, 0, 0, 0), 1, 5, material(Cflat, 1.0))
+            @test edge ≈ reference("edge_$(option)_crit.txt") rtol=FREQTOL
+            square = critical(Csquare, 10.0, 10.0, 0.1, 10, 10, (1, 1, 1, 1, 1, 0, 0, 0), 1, 2, material(Csquare, 0.1))
+            ref = reference("square_$(option)_crit.txt")
+            @test square[1:length(ref)] ≈ ref rtol=FREQTOL
+            curved = critical(Cshell, 10.0, 6.0, 0.2, 4, 4, (2, 1, 0, 0, 2, 0, 0, 0), 2, 1, material(Cshell, 0.2);
+                radx=10.0/0.2, rady=6.0/0.3)
+            @test curved ≈ reference("curved_$(option)_crit.txt") rtol=FREQTOL
+        end
+
+        # Textbook value for a thin, square, simply supported isotropic plate: 4π²
+        for th in (0.1, 0.05)
+            g = 70/2.6
+            C = CompositeDyna.composit(1, [0.0], [th/2, -th/2], 70.0, 70.0, 0.3, g, g, g)
+            pcr = critical(C, 10.0, 10.0, th, 8, 8, (1, 1, 1, 1, 1, 0, 0, 0), 1, 8,
+                CompositeDyna.plaminate(C, th); e22=70.0, pr12=0.3, iatype=1)
+            @test pcr[1] ≈ 4π^2 rtol=1e-3
+        end
+    end
+end

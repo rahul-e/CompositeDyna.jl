@@ -1,17 +1,8 @@
-function pasolv(sk::Array{Float64}, p::Array{Float64}, nds::Array{Int64}, nn::Int64, 
-    neq1::Array{Int64}, nsky::Int64, inde::Int64)
+function pasolv(sk::Vector{Float64}, p::Vector{Float64}, nds::Vector{Int64}, nn::Int64)
     # PASOLV function from FEA - THeory and Programming, C. S. Krishnamoorthy Pg. 191
     # Direct solution routine using the algorithm based on Gauss elimination 
     # for static anaysis [K]{r}={P}
-    n::Int64
-    nn::Int64
-    kn::Int64
-    kl::Int64
-    ku::Int64
-    kh::Int64
-    k::Int64
-    ic::Int64
-    klt::Int64
+    # As in the Fortran, sk is overwritten by its factors and p by the solution.
 
     for n=1:nn
         kn=nds[n]
@@ -37,7 +28,9 @@ function pasolv(sk::Array{Float64}, p::Array{Float64}, nds::Array{Int64}, nn::In
                 end
                 k=k+1
             end
-        elseif(kh==0)
+        end
+        # Runs for kh>0 as well (Fortran falls through from label 80 to 90)
+        if(kh>=0)
             k=n
             b=0.0
             for kk=kl:ku
@@ -48,13 +41,9 @@ function pasolv(sk::Array{Float64}, p::Array{Float64}, nds::Array{Int64}, nn::In
                 sk[kk]=c
             end
             sk[kn]=sk[kn]-b
-        else
-            if(sk[kn]<=-0.001)
-                println("n is %d", n)
-                println("sk[%d] is %0.5f", kn, sk[kn])
-                inde=1
-                return
-            end
+        end
+        if(sk[kn]<=0.0)
+            error("Stiffness matrix not positive definite: pivot $(sk[kn]) at equation $n")
         end
     end
 
@@ -81,7 +70,7 @@ function pasolv(sk::Array{Float64}, p::Array{Float64}, nds::Array{Int64}, nn::In
     end
 
     if(nn==1) 
-        return
+        return p
     end
     n=nn
     for l=2:nn
@@ -96,7 +85,7 @@ function pasolv(sk::Array{Float64}, p::Array{Float64}, nds::Array{Int64}, nn::In
         end
         n=n-1
     end
-    return
+    return p
 end
 
 

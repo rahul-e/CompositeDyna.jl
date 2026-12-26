@@ -6,17 +6,17 @@ function composit(nlayers::Int64, ori::Vector{Float64}, zpos::Vector{Float64}, e
 
     println("Laminate with number of plies = ", nlayers) #, ori, zpos, e11, e22, pr12, g12, g13, g23)
 
-    a = Array{Float64, 2}(undef, 3, 3)
-    b = Array{Float64, 2}(undef, 3, 3)
-    d = Array{Float64, 2}(undef, 3, 3)
-    t = Array{Float64, 2}(undef, 3, 3) #Transformation matrix
-    c = Array{Float64, 2}(undef, 5, 5)
-    qbar = Array{Float64, 2}(undef, 5, 5)
-    qt = Array{Float64, 2}(undef, 5, 5)
-    ss = Array{Float64, 2}(undef, 2, 2)
+    a = zeros(3, 3)
+    b = zeros(3, 3)
+    d = zeros(3, 3)
+    t = zeros(3, 3) #Transformation matrix
+    c = zeros(5, 5)
+    qbar = zeros(5, 5)
+    qt = zeros(5, 5)
+    ss = zeros(2, 2)
     
     # compliance matrix - this will be returned on function call
-    cc = Array{Float64, 2}(undef, 8, 8)
+    cc = zeros(8, 8)
 
     pr21=e22*pr12/e11
 
@@ -34,7 +34,7 @@ function composit(nlayers::Int64, ori::Vector{Float64}, zpos::Vector{Float64}, e
     for l in 1:nlayers
         α=ori[l]*π/180.0
         t[1,1]=cos(α)^2
-        t[1,2]=cos(α)^2
+        t[1,2]=sin(α)^2
         t[1,3]=-sin(α)*cos(α)
         t[2,1]=sin(α)^2
         t[2,2]=t[1,1]

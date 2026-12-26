@@ -15,8 +15,7 @@ function bstif(c::Array{Float64}, xl::Vector{Float64}, yl::Vector{Float64}, radx
     s = fill(0.0, 8)
     s = [-1.0, -1.0, 1.0, 1.0, -1.0, 0.0, 1.0, 0.0]
 
-    # Initialize Jacobian matrix and its inverse 
-    xjac=fill(0.0, (2, 2))
+    # Initialize inverse of Jacobian matrix
     xjaci=fill(0.0, (2, 2))
     
     # Define vector for shape function
@@ -58,6 +57,9 @@ function bstif(c::Array{Float64}, xl::Vector{Float64}, yl::Vector{Float64}, radx
             end
             
                 
+            # Reset the Jacobian matrix at every Gauss point
+            xjac=fill(0.0, (2, 2))
+
             # Define elements in Jacobian matrix
             # Refer Pg. 227 Eqn. number 13.8 in FEA by Bhavikatti for 4-node quad element case.
             for i=1:8

@@ -6,7 +6,7 @@ using DelimitedFiles
 #using LinearAlgebra
 using CompositeDyna
 
-data = readdlm("./test/data.in", header=false)
+data = readdlm(joinpath(@__DIR__, "data.in"), header=false)
 df = DataFrame(data, :auto)
 
 
@@ -48,7 +48,45 @@ krp::Int64=df[2+2*nlayers+4, "x2"]
 ktp::Int64=df[2+2*nlayers+4, "x3"]
 kbp::Int64=df[2+2*nlayers+4, "x4"]
 
+# Read curvature ratios a/Rx and b/Ry (zero means flat)
+ratiox::Float64=df[2+2*nlayers+5, "x1"]
+ratioy::Float64=df[2+2*nlayers+5, "x2"]
+radx::Float64 = ratiox==0.0 ? 1.0E20 : ac/ratiox
+rady::Float64 = ratioy==0.0 ? 1.0E20 : bc/ratioy
+
+# Read loading type and patch size for the plane stress analysis
+ntype::Int64=df[2+2*nlayers+9, "x1"]
+npatch::Int64=df[2+2*nlayers+10, "x1"]
 
 CC = CompositeDyna.composit(nlayers, ori, zpos, E11, E22, PR12, G12, G13, G23)
 
-gk, gm, nbig, nsky, cht = CompositeDyna.geo(CC, ac, bc, th, nx, ny, kl, kr, kt, kb, klp, krp, ktp, kbp)
+gk, gm, nbig, nsky, cht, mesh = CompositeDyna.geo(CC, ac, bc, th, nx, ny, kl, kr, kt, kb, klp, krp, ktp, kbp; radx=radx, rady=rady)
+
+# Free vibration: natural frequencies and mode shapes
+println("Computing free vibration characteristics")
+ω, modes = CompositeDyna.freevibration(gk, gm, nbig, nsky, cht)
+freqn = CompositeDyna.freqfactor(iatype, bc, th, E22, PR12)
+println("Non-dimensional frequencies (first 10)")
+for i=1:min(10, length(ω))
+    println(i, "  ", ω[i]*freqn, "  ( ", ω[i], " )")
+end
+
+# Plane stress: in-plane stresses due to a unit edge load
+println("Computing plane stress")
+load, cbya = CompositeDyna.edgeload(mesh, ntype, npatch)
+# To reproduce plane.f, use CompositeDyna.pconstitutive(PR12, E22) instead
+cplane = CompositeDyna.plaminate(CC, th)
+stress, disp = CompositeDyna.planestress(mesh, load, th, cplane)
+println("Loading ratio (c/a) : ", cbya)
+for (k, name) in enumerate(("sigma_x", "sigma_y", "tau_xy"))
+    println(name, " min, max : ", extrema(stress[:,:,:,k]))
+end
+
+# Buckling: critical edge loads and mode shapes
+println("Computing critical buckling loads")
+pcr, bmodes = CompositeDyna.buckling(gk, nbig, nsky, cht, mesh, stress, th)
+crit = CompositeDyna.critfactor(iatype, ac, th, E22, PR12)
+println("Non-dimensional critical loads (first 10)")
+for i=1:min(10, length(pcr))
+    println(i, "  ", pcr[i]*crit, "  ( ", pcr[i], " )")
+end

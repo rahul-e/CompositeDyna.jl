@@ -11,5 +11,9 @@ include("MassMatrix.jl")
 include("ColumnHeight.jl")
 include("Sky2Mat.jl")
 include("BStiff.jl")
+include("Pasolv.jl")
+include("FreeVibration.jl")
+include("PlaneStress.jl")
+include("Buckling.jl")
 
 end # module CompositeDyna

@@ -5,12 +5,13 @@ function geo(cc::Array{Float64}, ac::Float64, bc::Float64, th::Float64, nx::Int6
      #nbig::Int64, nbigp::Int64, nnd::Array{Int64, 2}, nndp::Array{Int64, 2}, xco::Array{Float64, 2}, yco::Array{Float64, 2}, 
      #ndd::Array{Int64, 2}, nddp::Array{Int64, 2},
      #xnode::Int64, ynode::Int64, nhigh::Int64; nf=40, nfp=16
+     ; radx::Float64=1.0E20, rady::Float64=1.0E20 # radii of curvature (default: flat)
      )
           ndof=40
           nf=40 # 8 elements × 5 dofs (u, v, w, θ_x, θ_y )
           nfp=16 # 8 elements × 2 dofs (u, v)
-          maxnode=500
-          maxelement=50
+          maxnode=(2*nx+1)*(2*ny+1)
+          maxelement=nx*ny
           nelements=nx*ny
      
           nodemat = fill(0, (2*ny+1, 2*nx+1))
@@ -303,7 +304,7 @@ function geo(cc::Array{Float64}, ac::Float64, bc::Float64, th::Float64, nx::Int6
                 
            # Call the funtion to generate element mass matrix
            em = mass(xl,yl,th)
-           ek = bstif(cc, xl, yl, 1.0E10, 1.0E10)
+           ek = bstif(cc, xl, yl, radx, rady)
            
            # Loop over elements to assemble
           for lnum=1:nelements
@@ -339,7 +340,10 @@ function geo(cc::Array{Float64}, ac::Float64, bc::Float64, th::Float64, nx::Int6
           nwk::Int64=nsky
           println("Number of elements in the stiffness matrix is ", nsky)
           println("Number of equations in the global system is ", nbig)
-          println("Computing free vibration characteristics")
      
-          return gk, gm, nbig, nsky, cht
+          # Mesh data needed by the plane stress analysis
+          mesh = (nx=nx, ny=ny, xl=xl, yl=yl, xnode=xnode[1:nbignode], ynode=ynode[1:nbignode],
+               nelmat=nelmat, nnd=nnd, nddp=nddp)
+
+          return gk, gm, nbig, nsky, cht, mesh
      end  
