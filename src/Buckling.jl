@@ -26,18 +26,22 @@ function sstif(xl::Vector{Float64}, yl::Vector{Float64}, th::Float64, stress::Ab
     return es
 end
 
-# Lowest positive critical loads, in ascending order, and the buckling modes, one
-# per column, scaled to a largest entry of 1. The first five inputs come from geo.
-function buckling(gk::Vector{Float64}, nbig::Int64, nsky::Int64, cht::Vector{Int64}, mesh,
-    stress::Array{Float64,4}, th::Float64; nmodes::Int64=40)
-
-    # Assemble the geometric stiffness in the same skyline form as gk
+# Global geometric stiffness matrix, in the same skyline form as gk and gm from geo
+function geostiffness(nbig::Int64, nsky::Int64, cht::Vector{Int64}, mesh, stress::Array{Float64,4}, th::Float64)
     nds, _ = CadNum(cht, nbig, nsky)
     gs = zeros(nsky)
     for num=1:mesh.nx*mesh.ny
         es = sstif(mesh.xl, mesh.yl, th, stress[num,:,:,:])
         gs = passem(gs, es, nds, mesh.nnd[num,:], 40, nbig+1, nsky, 40)
     end
+    return gs
+end
+
+# Lowest positive critical loads, in ascending order, and the buckling modes, one
+# per column, scaled to a largest entry of 1. gs is given by geostiffness, the
+# other inputs by geo.
+function buckling(gk::Vector{Float64}, gs::Vector{Float64}, nbig::Int64, nsky::Int64,
+    cht::Vector{Int64}; nmodes::Int64=40)
 
     K = Symmetric(Sky2Mat(gk, nbig, nsky, cht))
     Kg = Symmetric(Sky2Mat(gs, nbig, nsky, cht))

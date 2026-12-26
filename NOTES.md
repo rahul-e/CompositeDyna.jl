@@ -12,6 +12,10 @@ Julia port of `plane.f` (`/media/rahul/Data/IITKGP/host/dcicomb`). Last updated 
   - Positive loads are a push on the edges. The curvature terms in Kg (thesis eq. 3.37) are left out, as in `plane.f`.
   - Some higher critical loads printed by `plane.f` are not real (unconverged iteration); the first ones agree.
   - `CRIT` uses the length AC, while thesis table 4.4 uses the width b. The two differ unless the plate is square.
+- Dynamic instability (`src/DynamicInstability.jl`, Bolotin): matches `plane.f`, thesis table 5.5 and the exact
+  answer for a uniformly loaded square plate. The lower bound is 0 once α + β/2 exceeds 1 (buckled).
+  - `CreateModel.jl` runs it only if the number of Bolotin resonances in `data.in` is above 0.
+  - The tests take about a minute, mostly for this part and the 10×10 meshes.
 - Committed locally on branch `free-vibration-to-buckling`; not pushed to GitHub.
 
 ## Decisions and changes to `plane.f`
@@ -22,15 +26,13 @@ Julia port of `plane.f` (`/media/rahul/Data/IITKGP/host/dcicomb`). Last updated 
   Older `plane.f` results with TH other than 1 have this error, as do its variants such as `plane (full).f`.
 - `W(NV)` in `plane.f` is now `W(NDOF)`. `P(0)` is still written out of bounds when u is fixed on a loaded edge.
 
-## Next: dynamic instability (Bolotin)
-1. Read `ALPHA`, the number of resonances and the combinations from the input.
-2. For β = 0 to 1, solve free vibration with K - (α ± β/2) Pcr Kg; excitation frequency = 2ω. `buckling` builds
-   Kg internally, so it will need to be returned or split out.
-3. Check β = 0, α = 0: the ratio to the first natural frequency must be 2. Then compare with `plane.f`
-   (set the number of resonances to 1), and with thesis table 5.5.
+## Next: combination resonance
+1. Read `NCOMB` and the mode pairs from the input.
+2. Base frequencies: free vibration with K - α Pcr Kg, with modes scaled so that x'Mx = 1.
+3. Project Kg on those modes, then use the formulas in `plane.f` after "COMBINATION RESONANCE" (FSTAT, FDYN).
+   Use `plane.f` as the reference, not `plane (full).f`, which stores `KGMOD` as integers.
 
 ## Later
-- Combination resonance.
 - Damage: `COMPOSITD`, `PSTIFD`, `PSTRESSD`.
 - Follower-force matrices (`SQK.txt`, `SQKMT.txt`), used by a separate program.
 

@@ -58,6 +58,10 @@ rady::Float64 = ratioy==0.0 ? 1.0E20 : bc/ratioy
 ntype::Int64=df[2+2*nlayers+9, "x1"]
 npatch::Int64=df[2+2*nlayers+10, "x1"]
 
+# Read static load factor and number of modes for the dynamic instability analysis
+alpha::Float64=df[2+2*nlayers+11, "x1"]
+nres::Int64=df[2+2*nlayers+12, "x1"]
+
 CC = CompositeDyna.composit(nlayers, ori, zpos, E11, E22, PR12, G12, G13, G23)
 
 gk, gm, nbig, nsky, cht, mesh = CompositeDyna.geo(CC, ac, bc, th, nx, ny, kl, kr, kt, kb, klp, krp, ktp, kbp; radx=radx, rady=rady)
@@ -84,9 +88,25 @@ end
 
 # Buckling: critical edge loads and mode shapes
 println("Computing critical buckling loads")
-pcr, bmodes = CompositeDyna.buckling(gk, nbig, nsky, cht, mesh, stress, th)
+gs = CompositeDyna.geostiffness(nbig, nsky, cht, mesh, stress, th)
+pcr, bmodes = CompositeDyna.buckling(gk, gs, nbig, nsky, cht)
 crit = CompositeDyna.critfactor(iatype, ac, th, E22, PR12)
 println("Non-dimensional critical loads (first 10)")
 for i=1:min(10, length(pcr))
     println(i, "  ", pcr[i]*crit, "  ( ", pcr[i], " )")
+end
+
+# Dynamic instability: bounds of the principal instability regions
+if nres>0
+    println("Computing dynamic instability regions for alpha = ", alpha)
+    betas = 0.0:0.1:1.0
+    lower, upper = CompositeDyna.instability(gk, gm, gs, nbig, nsky, cht, pcr[1], alpha; βs=betas, nmodes=nres)
+    for k=1:nres
+        println("Non-dimensional excitation frequency, mode ", k, " (beta, lower, upper)")
+        for i=1:length(betas)
+            println(betas[i], "  ", lower[i,k]*freqn, "  ", upper[i,k]*freqn)
+        end
+    end
+else
+    println("Dynamic instability skipped: the number of Bolotin resonances in data.in is 0")
 end

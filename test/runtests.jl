@@ -147,7 +147,8 @@ end
             gk, _, nbig, nsky, cht, mesh = CompositeDyna.geo(C, a, b, th, nx, ny, sup...; curv...)
             load, _ = CompositeDyna.edgeload(mesh, ntype, npatch)
             stress, _ = CompositeDyna.planestress(mesh, load, th, plane)
-            pcr, modes = CompositeDyna.buckling(gk, nbig, nsky, cht, mesh, stress, th; nmodes=5)
+            gs = CompositeDyna.geostiffness(nbig, nsky, cht, mesh, stress, th)
+            pcr, modes = CompositeDyna.buckling(gk, gs, nbig, nsky, cht; nmodes=5)
             @test size(modes) == (nbig, 5)
             @test issorted(pcr) && all(>(0), pcr)
             return pcr*CompositeDyna.critfactor(iatype, a, th, e22, pr12)
@@ -176,5 +177,58 @@ end
                 CompositeDyna.plaminate(C, th); e22=70.0, pr12=0.3, iatype=1)
             @test pcr[1] ≈ 4π^2 rtol=1e-3
         end
+    end
+
+    # *_dynamic.txt: lower and upper bounds from plane.f for α = 0.2, β = 0:0.1:1,
+    # mode 1 then mode 2, for the edge and curved plates of the buckling tests
+    @testset "Dynamic instability" begin
+        # Non-dimensional bounds, one row per β
+        function bounds(C, a, b, th, nx, ny, sup, ntype, npatch, plane, α; e22=1.0, pr12=0.25, iatype=2,
+                βs=0.0:0.1:1.0, nmodes=2, curv...)
+            gk, gm, nbig, nsky, cht, mesh = CompositeDyna.geo(C, a, b, th, nx, ny, sup...; curv...)
+            load, _ = CompositeDyna.edgeload(mesh, ntype, npatch)
+            stress, _ = CompositeDyna.planestress(mesh, load, th, plane)
+            gs = CompositeDyna.geostiffness(nbig, nsky, cht, mesh, stress, th)
+            pcr, _ = CompositeDyna.buckling(gk, gs, nbig, nsky, cht; nmodes=1)
+            lower, upper = CompositeDyna.instability(gk, gm, gs, nbig, nsky, cht, pcr[1], α; βs=βs, nmodes=nmodes)
+            return (lower, upper) .* CompositeDyna.freqfactor(iatype, b, th, e22, pr12)
+        end
+        # Fortran gives lower and upper on one line, mode by mode
+        fortran(name) = (r = reshape(reference(name), 2, 11, 2); (r[1,:,:], r[2,:,:]))
+
+        Cshell = CompositeDyna.composit(3, [45.0, -30.0, 10.0], 0.2*zpos, 40.0, 1.0, 0.25, 0.6, 0.6, 0.5)
+        for (name, plane) in (("curved_iso", CompositeDyna.pconstitutive(0.25, 1.0)),
+                ("curved_laminate", CompositeDyna.plaminate(Cshell, 0.2)))
+            lower, upper = bounds(Cshell, 10.0, 6.0, 0.2, 4, 4, (2, 1, 0, 0, 2, 0, 0, 0), 2, 1, plane, 0.2;
+                radx=10.0/0.2, rady=6.0/0.3)
+            flower, fupper = fortran(name*"_dynamic.txt")
+            @test lower ≈ flower rtol=FREQTOL
+            @test upper ≈ fupper rtol=FREQTOL
+        end
+        lower, upper = bounds(Cflat, 100.0, 10.0, 1.0, 10, 10, (2, 1, 0, 0, 1, 0, 0, 0), 1, 5,
+            CompositeDyna.plaminate(Cflat, 1.0), 0.2; βs=(0.0, 0.5, 1.0))
+        flower, fupper = fortran("edge_laminate_dynamic.txt")
+        @test lower ≈ flower[[1,6,11],:] rtol=FREQTOL
+        @test upper ≈ fupper[[1,6,11],:] rtol=FREQTOL
+
+        # Square, simply supported isotropic plate, b/h = 100, full-width load:
+        # thesis table 5.5, and Ω = 2ω1*sqrt(1 - α ∓ β/2) with ω1 = 2π²
+        g = 70/2.6
+        C = CompositeDyna.composit(1, [0.0], [0.05, -0.05], 70.0, 70.0, 0.3, g, g, g)
+        square(α, βs) = bounds(C, 10.0, 10.0, 0.1, 8, 8, (1, 1, 1, 1, 1, 0, 0, 0), 1, 8,
+            CompositeDyna.plaminate(C, 0.1), α; e22=70.0, pr12=0.3, iatype=1, βs=βs, nmodes=1)
+        for (α, βs, tlower, tupper) in (
+                (0.0, (0.0, 0.4, 0.8, 1.2), [39.4650, 35.2986, 30.5695, 24.9599], [39.4650, 43.2317, 46.6956, 49.9197]),
+                (0.6, (0.0, 0.16, 0.32, 0.48), [24.9599, 22.3248, 19.3339, 15.7860], [24.9599, 27.3422, 29.5329, 31.5720]))
+            lower, upper = square(α, βs)
+            @test vec(lower) ≈ tlower rtol=1e-3
+            @test vec(upper) ≈ tupper rtol=1e-3
+            @test vec(lower) ≈ [4π^2*sqrt(1-α-β/2) for β in βs] rtol=1e-3
+        end
+
+        # Beyond buckling (α + β/2 > 1) the region reaches down to zero frequency
+        lower, upper = square(0.6, (1.0,))
+        @test lower[1] == 0.0
+        @test upper[1] ≈ 4π^2*sqrt(0.9) rtol=1e-3
     end
 end
