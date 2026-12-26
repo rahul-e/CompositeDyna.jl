@@ -231,4 +231,70 @@ end
         @test lower[1] == 0.0
         @test upper[1] ≈ 4π^2*sqrt(0.9) rtol=1e-3
     end
+
+    # *_combination.txt: lower and upper bounds from plane.f for α = 0.2, β = 0:0.1:1,
+    # for each of these pairs, for the edge and curved plates of the buckling tests
+    @testset "Combination resonance" begin
+        pairs = [(1, 1), (2, 2), (1, 2), (1, 3), (2, 3), (1, 4)]
+        α = 0.2
+        # Everything the resonance functions need, from geo to the first critical load
+        function setup(C, a, b, th, nx, ny, sup, ntype, npatch, plane; curv...)
+            gk, gm, nbig, nsky, cht, mesh = CompositeDyna.geo(C, a, b, th, nx, ny, sup...; curv...)
+            load, _ = CompositeDyna.edgeload(mesh, ntype, npatch)
+            stress, _ = CompositeDyna.planestress(mesh, load, th, plane)
+            gs = CompositeDyna.geostiffness(nbig, nsky, cht, mesh, stress, th)
+            pcr, _ = CompositeDyna.buckling(gk, gs, nbig, nsky, cht; nmodes=1)
+            return gk, gm, gs, nbig, nsky, cht, pcr[1]
+        end
+        function compare(model, b, th, name)
+            lower, upper = CompositeDyna.combinationresonance(model..., α, pairs)
+            r = reshape(reference(name), 2, 11, length(pairs))
+            f = CompositeDyna.freqfactor(2, b, th, 1.0, 0.25)
+            @test lower*f ≈ r[1,:,:] rtol=FREQTOL
+            @test upper*f ≈ r[2,:,:] rtol=FREQTOL
+        end
+
+        Cshell = CompositeDyna.composit(3, [45.0, -30.0, 10.0], 0.2*zpos, 40.0, 1.0, 0.25, 0.6, 0.6, 0.5)
+        shell(plane) = setup(Cshell, 10.0, 6.0, 0.2, 4, 4, (2, 1, 0, 0, 2, 0, 0, 0), 2, 1, plane;
+            radx=10.0/0.2, rady=6.0/0.3)
+        compare(shell(CompositeDyna.pconstitutive(0.25, 1.0)), 6.0, 0.2, "curved_iso_combination.txt")
+        model = shell(CompositeDyna.plaminate(Cshell, 0.2))
+        compare(model, 6.0, 0.2, "curved_laminate_combination.txt")
+        edge = setup(Cflat, 100.0, 10.0, 1.0, 10, 10, (2, 1, 0, 0, 1, 0, 0, 0), 1, 5, CompositeDyna.plaminate(Cflat, 1.0))
+        compare(edge, 10.0, 1.0, "edge_laminate_combination.txt")
+
+        # For small β a pair (m, m) must agree with Bolotin's method
+        lower, upper = CompositeDyna.combinationresonance(model..., α, [(1, 1), (2, 2)]; βs=(0.02,))
+        blower, bupper = CompositeDyna.instability(model..., α; βs=(0.02,), nmodes=2)
+        @test upper-lower ≈ bupper-blower rtol=1e-3
+
+        # Floquet theory: integrate the modal equations over one load cycle. The
+        # motion grows if an eigenvalue of the resulting matrix is larger than 1.
+        ω, κ = CompositeDyna.modalload(model..., α; nmodes=6)
+        function growth(Ω, β; steps=2000)
+            n = length(ω)
+            rate(t, y) = [y[n+1:2n,:]; -ω.^2 .* y[1:n,:] + β*cos(Ω*t)*(κ*y[1:n,:])]
+            y = Matrix{Float64}(I, 2n, 2n)
+            h = 2π/Ω/steps
+            for i=0:steps-1
+                k1 = rate(i*h, y)
+                k2 = rate((i+0.5)*h, y+0.5h*k1)
+                k3 = rate((i+0.5)*h, y+0.5h*k2)
+                k4 = rate((i+1)*h, y+h*k3)
+                y += h/6*(k1+2k2+2k3+k4)
+            end
+            return maximum(abs.(eigvals(y)))
+        end
+        β = 0.05
+        lower, upper = CompositeDyna.combinationresonance(model..., α, [(1, 3), (1, 4)]; βs=(β,))
+        for k=1:2
+            half = (upper[1,k]-lower[1,k])/2
+            @test growth(lower[1,k]+0.1half, β) > 1+1e-4
+            @test growth(upper[1,k]-0.1half, β) > 1+1e-4
+            @test growth(lower[1,k]-0.1half, β) < 1+1e-6
+            @test growth(upper[1,k]+0.1half, β) < 1+1e-6
+        end
+
+        @test_throws ErrorException CompositeDyna.combinationresonance(model..., 1.0, [(1, 2)])
+    end
 end

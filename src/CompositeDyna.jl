@@ -16,5 +16,6 @@ include("FreeVibration.jl")
 include("PlaneStress.jl")
 include("Buckling.jl")
 include("DynamicInstability.jl")
+include("CombinationResonance.jl")
 
 end # module CompositeDyna

@@ -62,6 +62,10 @@ npatch::Int64=df[2+2*nlayers+10, "x1"]
 alpha::Float64=df[2+2*nlayers+11, "x1"]
 nres::Int64=df[2+2*nlayers+12, "x1"]
 
+# Read pairs of modes for the combination resonance analysis
+ncomb::Int64=df[2+2*nlayers+13, "x1"]
+modepairs = [(Int64(df[2+2*nlayers+13+i, "x1"]), Int64(df[2+2*nlayers+13+i, "x2"])) for i=1:ncomb]
+
 CC = CompositeDyna.composit(nlayers, ori, zpos, E11, E22, PR12, G12, G13, G23)
 
 gk, gm, nbig, nsky, cht, mesh = CompositeDyna.geo(CC, ac, bc, th, nx, ny, kl, kr, kt, kb, klp, krp, ktp, kbp; radx=radx, rady=rady)
@@ -97,9 +101,9 @@ for i=1:min(10, length(pcr))
 end
 
 # Dynamic instability: bounds of the principal instability regions
+betas = 0.0:0.1:1.0
 if nres>0
     println("Computing dynamic instability regions for alpha = ", alpha)
-    betas = 0.0:0.1:1.0
     lower, upper = CompositeDyna.instability(gk, gm, gs, nbig, nsky, cht, pcr[1], alpha; βs=betas, nmodes=nres)
     for k=1:nres
         println("Non-dimensional excitation frequency, mode ", k, " (beta, lower, upper)")
@@ -109,4 +113,18 @@ if nres>0
     end
 else
     println("Dynamic instability skipped: the number of Bolotin resonances in data.in is 0")
+end
+
+# Combination resonance: bounds of the instability region of each pair of modes
+if ncomb>0
+    println("Computing combination resonance for alpha = ", alpha)
+    clower, cupper = CompositeDyna.combinationresonance(gk, gm, gs, nbig, nsky, cht, pcr[1], alpha, modepairs; βs=betas)
+    for k=1:ncomb
+        println("Non-dimensional excitation frequency, modes ", modepairs[k][1], " & ", modepairs[k][2], " (beta, lower, upper)")
+        for i=1:length(betas)
+            println(betas[i], "  ", clower[i,k]*freqn, "  ", cupper[i,k]*freqn)
+        end
+    end
+else
+    println("Combination resonance skipped: the number of combinations in data.in is 0")
 end
