@@ -54,6 +54,11 @@ ratioy::Float64=df[2+2*nlayers+5, "x2"]
 radx::Float64 = ratiox==0.0 ? 1.0E20 : ac/ratiox
 rady::Float64 = ratioy==0.0 ? 1.0E20 : bc/ratioy
 
+# Read damaged elements (x start, x end, y start, y end) and damage along and across the fibres
+damage = Tuple(Int64(df[2+2*nlayers+6, col]) for col in ("x1", "x2", "x3", "x4"))
+omega1::Float64=df[2+2*nlayers+7, "x1"]
+omega2::Float64=df[2+2*nlayers+7, "x2"]
+
 # Read loading type and patch size for the plane stress analysis
 ntype::Int64=df[2+2*nlayers+9, "x1"]
 npatch::Int64=df[2+2*nlayers+10, "x1"]
@@ -67,8 +72,9 @@ ncomb::Int64=df[2+2*nlayers+13, "x1"]
 modepairs = [(Int64(df[2+2*nlayers+13+i, "x1"]), Int64(df[2+2*nlayers+13+i, "x2"])) for i=1:ncomb]
 
 CC = CompositeDyna.composit(nlayers, ori, zpos, E11, E22, PR12, G12, G13, G23)
+CCD = CompositeDyna.composit(nlayers, ori, zpos, E11, E22, PR12, G12, G13, G23; Γ1=omega1, Γ2=omega2)
 
-gk, gm, nbig, nsky, cht, mesh = CompositeDyna.geo(CC, ac, bc, th, nx, ny, kl, kr, kt, kb, klp, krp, ktp, kbp; radx=radx, rady=rady)
+gk, gm, nbig, nsky, cht, mesh = CompositeDyna.geo(CC, ac, bc, th, nx, ny, kl, kr, kt, kb, klp, krp, ktp, kbp; radx=radx, rady=rady, ccd=CCD, damage=damage)
 
 # Free vibration: natural frequencies and mode shapes
 println("Computing free vibration characteristics")
@@ -84,7 +90,7 @@ println("Computing plane stress")
 load, cbya = CompositeDyna.edgeload(mesh, ntype, npatch)
 # To reproduce plane.f, use CompositeDyna.pconstitutive(PR12, E22) instead
 cplane = CompositeDyna.plaminate(CC, th)
-stress, disp = CompositeDyna.planestress(mesh, load, th, cplane)
+stress, disp = CompositeDyna.planestress(mesh, load, th, cplane; cd=CompositeDyna.plaminate(CCD, th))
 println("Loading ratio (c/a) : ", cbya)
 for (k, name) in enumerate(("sigma_x", "sigma_y", "tau_xy"))
     println(name, " min, max : ", extrema(stress[:,:,:,k]))

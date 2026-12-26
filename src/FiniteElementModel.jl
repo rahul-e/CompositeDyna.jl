@@ -5,8 +5,14 @@ function geo(cc::Array{Float64}, ac::Float64, bc::Float64, th::Float64, nx::Int6
      #nbig::Int64, nbigp::Int64, nnd::Array{Int64, 2}, nndp::Array{Int64, 2}, xco::Array{Float64, 2}, yco::Array{Float64, 2}, 
      #ndd::Array{Int64, 2}, nddp::Array{Int64, 2},
      #xnode::Int64, ynode::Int64, nhigh::Int64; nf=40, nfp=16
-     ; radx::Float64=1.0E20, rady::Float64=1.0E20 # radii of curvature (default: flat)
+     ; radx::Float64=1.0E20, rady::Float64=1.0E20, # radii of curvature (default: flat)
+     ccd::Array{Float64}=cc, # stiffness of the damaged laminate, from composit with Γ1 and Γ2
+     damage::NTuple{4,Int64}=(0,0,0,0) # damaged elements: x start, x end, y start, y end (default: none)
      )
+          if(damage!=(0,0,0,0) && !(1<=damage[1]<=damage[2]<=nx && 1<=damage[3]<=damage[4]<=ny))
+               error("Damaged elements $damage do not fit in the $nx x $ny mesh")
+          end
+
           ndof=40
           nf=40 # 8 elements × 5 dofs (u, v, w, θ_x, θ_y )
           nfp=16 # 8 elements × 2 dofs (u, v)
@@ -305,6 +311,8 @@ function geo(cc::Array{Float64}, ac::Float64, bc::Float64, th::Float64, nx::Int6
            # Call the funtion to generate element mass matrix
            em = mass(xl,yl,th)
            ek = bstif(cc, xl, yl, radx, rady)
+           ekd = bstif(ccd, xl, yl, radx, rady)
+           damaged = fill(false, nelements)
            
            # Loop over elements to assemble
           for lnum=1:nelements
@@ -321,17 +329,14 @@ function geo(cc::Array{Float64}, ac::Float64, bc::Float64, th::Float64, nx::Int6
                end
      
                nxl=mod(lnum,nx)
-               nyl=((lnum-1)/nx)+1
+               nyl=div(lnum-1,nx)+1
      
                if(nxl==0)
                     nxl=nx
                end
      
-               #if((nxl<=idxe) && (nxl>=idxs) && (nyl<=idye) && (nyl>=idys))
-               #     passem(GK,DEK,NDS,ND,40,NBIG1,NSKY,40)
-               #else
-               gk=passem(gk,ek,nds,nd,40,nbig+1,nsky,40)
-               #end
+               damaged[lnum]=damage[1]<=nxl<=damage[2] && damage[3]<=nyl<=damage[4]
+               gk=passem(gk,damaged[lnum] ? ekd : ek,nds,nd,40,nbig+1,nsky,40)
      
                gm=passem(gm,em,nds,nd,40,nbig+1,nsky,40)
           end
@@ -343,7 +348,7 @@ function geo(cc::Array{Float64}, ac::Float64, bc::Float64, th::Float64, nx::Int6
      
           # Mesh data needed by the plane stress analysis
           mesh = (nx=nx, ny=ny, xl=xl, yl=yl, xnode=xnode[1:nbignode], ynode=ynode[1:nbignode],
-               nelmat=nelmat, nnd=nnd, nddp=nddp)
+               nelmat=nelmat, nnd=nnd, nddp=nddp, damaged=damaged)
 
           return gk, gm, nbig, nsky, cht, mesh
      end  

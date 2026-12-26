@@ -143,12 +143,14 @@ function pinrigid(mesh, load::Matrix{Float64})
 end
 
 # Solve the plane stress problem for the nodal loads given by edgeload and the
-# material matrix c (see the top of this file)
+# material matrix c (see the top of this file). cd is the material matrix of the
+# damaged elements marked in mesh, such as plaminate(ccd, th).
 #
 # Returns stress[element, ix, iy, k] with k = 1, 2, 3 for σx, σy, τxy (STRES in
 # plane.f), and disp[node, direction]. Where the supports leave a rigid body
 # motion free, disp is relative to the displacements fixed by pinrigid.
-function planestress(mesh, load::Matrix{Float64}, th::Float64, c::Matrix{Float64})
+function planestress(mesh, load::Matrix{Float64}, th::Float64, c::Matrix{Float64};
+    cd::Matrix{Float64}=c)
     nnode = length(mesh.xnode)
     nelements = mesh.nx*mesh.ny
     fixed = pinrigid(mesh, load)
@@ -169,8 +171,9 @@ function planestress(mesh, load::Matrix{Float64}, th::Float64, c::Matrix{Float64
     nds, nskyp = CadNum(cht, neqp, 0)
     gkp = zeros(nskyp)
     ekp = pstif(mesh.xl, mesh.yl, th, c)
+    ekpd = pstif(mesh.xl, mesh.yl, th, cd)
     for num=1:nelements
-        gkp = passem(gkp, ekp, nds, eqn[dofs(num)], 16, neqp+1, nskyp, 16)
+        gkp = passem(gkp, mesh.damaged[num] ? ekpd : ekp, nds, eqn[dofs(num)], 16, neqp+1, nskyp, 16)
     end
 
     # Loads on fixed displacements go straight into the supports
@@ -179,7 +182,7 @@ function planestress(mesh, load::Matrix{Float64}, th::Float64, c::Matrix{Float64
 
     stress = zeros(nelements, 2, 2, 3)
     for num=1:nelements
-        stress[num,:,:,:] = pstress(mesh.xl, mesh.yl, c, disp[dofs(num)])
+        stress[num,:,:,:] = pstress(mesh.xl, mesh.yl, mesh.damaged[num] ? cd : c, disp[dofs(num)])
     end
     return stress, permutedims(reshape(disp, 2, nnode))
 end

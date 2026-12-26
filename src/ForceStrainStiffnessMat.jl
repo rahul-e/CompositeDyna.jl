@@ -1,8 +1,18 @@
 # Generate constitutive matrix for an orthotropic composite laminate
 # with NLAYERS as number of plies
 #
+# Γ1 and Γ2 (from 0 up to, not including, 1) are the damage along and across the
+# fibres, applied to every ply (COMPOSITD in plane.f, eq. 3.57 in the thesis). The
+# default is no damage. In eq. 3.57 the shear term also has a factor 1/(1-ν12ν21),
+# which is left out here, as in plane.f: without damage it must give back G12.
+#
 function composit(nlayers::Int64, ori::Vector{Float64}, zpos::Vector{Float64}, e11::Float64, 
-    e22::Float64, pr12::Float64, g12::Float64, g13::Float64, g23::Float64)
+    e22::Float64, pr12::Float64, g12::Float64, g13::Float64, g23::Float64;
+    Γ1::Float64=0.0, Γ2::Float64=0.0)
+
+    if !(0.0<=Γ1<1.0 && 0.0<=Γ2<1.0)
+        error("Damage parameters must be at least 0 and below 1, got $Γ1 and $Γ2")
+    end
 
     println("Laminate with number of plies = ", nlayers) #, ori, zpos, e11, e22, pr12, g12, g13, g23)
 
@@ -21,13 +31,15 @@ function composit(nlayers::Int64, ori::Vector{Float64}, zpos::Vector{Float64}, e
     pr21=e22*pr12/e11
 
 
-    c[1,1] = e11/(1.0-pr12*pr21)
-    c[1,2] = c[1,1]*pr21 
-    c[2,2] = e22/(1.0-pr12*pr21)
-    c[2,1] = c[2,2]*pr12
-    c[3,3] = g12
-    c[4,4] = g13
-    c[5,5] = g23
+    o1 = 1.0-Γ1
+    o2 = 1.0-Γ2
+    c[1,1] = e11*o1^2/(1.0-pr12*pr21)
+    c[1,2] = e11*pr21*o1*o2/(1.0-pr12*pr21)
+    c[2,2] = e22*o2^2/(1.0-pr12*pr21)
+    c[2,1] = e22*pr12*o1*o2/(1.0-pr12*pr21)
+    c[3,3] = g12*2.0*o1^2*o2^2/(o1^2+o2^2)
+    c[4,4] = g13*2.0*o1^2/(1.0+o1^2)
+    c[5,5] = g23*2.0*o2^2/(1.0+o2^2)
 
     #println(c)
 
@@ -62,9 +74,9 @@ function composit(nlayers::Int64, ori::Vector{Float64}, zpos::Vector{Float64}, e
                 end
             end
         end
-        qbar[4,4]=g13*cos(α)^2+g23*sin(α)^2
-        qbar[4,5]=(g13-g23)*cos(α)*sin(α)
-        qbar[5,5]=g13*sin(α)^2+g23*cos(α)^2                 
+        qbar[4,4]=c[4,4]*cos(α)^2+c[5,5]*sin(α)^2
+        qbar[4,5]=(c[4,4]-c[5,5])*cos(α)*sin(α)
+        qbar[5,5]=c[4,4]*sin(α)^2+c[5,5]*cos(α)^2                 
         qbar[5,4]=qbar[4,5]
 
         # Compute a, b, d & ss matrix

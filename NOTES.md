@@ -7,7 +7,6 @@ Julia port of `plane.f` (`/media/rahul/Data/IITKGP/host/dcicomb`). Last updated 
 - First 10 frequencies match `plane.f` for four plates (`test/runtests.jl`).
 - Plane stress (`src/PlaneStress.jl`): all four load types match the Gauss point stresses from `plane.f`.
   - If the supports leave the plate free to slide or rotate, `pinrigid` fixes just enough displacements.
-  - Damaged elements are not handled yet.
 - Buckling (`src/Buckling.jl`): critical loads match `plane.f` and the textbook 4π² for a square plate.
   - Positive loads are a push on the edges. The curvature terms in Kg (thesis eq. 3.37) are left out, as in `plane.f`.
   - Some higher critical loads printed by `plane.f` are not real (unconverged iteration); the first ones agree.
@@ -20,6 +19,8 @@ Julia port of `plane.f` (`/media/rahul/Data/IITKGP/host/dcicomb`). Last updated 
   `plane.f`, and Floquet theory at β = 0.05.
   - It is a small-β formula. For mode 1 of the plate in `data.in` at α = 0.2, β = 1, its lower bound is 14% above Bolotin's.
   - `CreateModel.jl` runs it only if the number of combinations in `data.in` is above 0.
+- Damage (`Γ1`, `Γ2` in `composit`; `ccd`, `damage` in `geo`; `cd` in `planestress`): follows thesis eq. 3.57 for
+  both the plate and the plane stress step. Reproduces thesis table 5.6 (2×2, 3×2, 4×2 patches, all layups).
 - Committed locally on branch `free-vibration-to-buckling`, not pushed to GitHub.
 
 ## Decisions and changes to `plane.f`
@@ -31,10 +32,20 @@ Julia port of `plane.f` (`/media/rahul/Data/IITKGP/host/dcicomb`). Last updated 
   Older `plane.f` results with TH other than 1 have this error, as do its variants such as `plane (full).f`.
 - `W(NV)` in `plane.f` is now `W(NDOF)`. `P(0)` is still written out of bounds when u is fixed on a loaded edge.
 
+## Problems found with damaged plates
+- **`PSTIFD` and `PSTRESSD` in `plane.f` corrected.** The terms C(1,2) and C(2,1) used O2/O1 and O1/O2 where thesis
+  eq. 3.57 has O1*O2. For the thesis cantilever with Γ1=0.9 and a 3×2 patch, the critical load was 0.908, higher than
+  undamaged (0.723); it is now 0.052, as in Julia. Older damaged results from `plane.f` have this error.
+  They still treat the damaged material as isotropic (E22), like the undamaged plane stress step.
+- **`SUBSPACE` can miss the lowest critical loads.** For the 45/-30/10 damaged test plate it reports 6.76 as the first;
+  the first is 3.72 (confirmed with the matrices from `plane.f`). More iterations do not help.
+- Thesis table 5.6: the 3×1 rows equal the undamaged plate. With the damage applied, 0/90/0 gives 20.7662 (mild)
+  and 19.4773 (heavy) instead of 20.8515 and 20.8514.
+- Thesis table 5.7 (critical loads) is not reproduced, except roughly for lightly damaged 0/90/0 and 15/-15/15. The load
+  type is not stated there. For 45/-45/45 without damage: 12.8 here, 58.1 in the table; scaling by the frequencies in
+  table 5.6 suggests about 14.
+
 ## Next (choose one)
-- Damage: `COMPOSITD` (damaged laminate), then damaged elements in `geo`, `planestress` and the assembly.
-  `PSTIFD`/`PSTRESSD` in `plane.f` are isotropic (E22); thesis eq. 3.57 is orthotropic, so follow the thesis.
-  Until then the damage lines in `data.in` are ignored.
 - Follower-force matrices (`SQK.txt`, `SQKMT.txt`), used by a separate program.
 - Second-order combination resonance (thesis eq. 3.99 to 3.103), which `plane.f` does not have.
 

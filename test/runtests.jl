@@ -297,4 +297,64 @@ end
 
         @test_throws ErrorException CompositeDyna.combinationresonance(model..., 1.0, [(1, 2)])
     end
+
+    # damaged_*.txt are from the copy of plane.f that uses the laminate stiffness:
+    #   damaged_STRES, damaged_freq - 45/-30/10, 10×6, 4×4 mesh, elements 2-3 × 1-2
+    #     damaged with Γ1=0.6, Γ2=0.2, NTYPE 1, NPATCH 2. Its critical loads are not
+    #     used: the solver in plane.f misses the four lowest ones for this plate.
+    #   damaged_mild_crit, damaged_heavy_crit - cantilever of thesis tables 5.6 and 5.7,
+    #     0/90/0, 3×2 patch, Γ2=0.1, Γ1=0.1 and 0.9
+    @testset "Damage" begin
+        laminate(ori; damage...) = CompositeDyna.composit(length(ori), ori,
+            length(ori)==1 ? [0.5, -0.5] : zpos, 40.0, 1.0, 0.25, 0.6, 0.6, 0.5; damage...)
+        stresses(mesh, C, CD, npatch) = CompositeDyna.planestress(mesh, CompositeDyna.edgeload(mesh, 1, npatch)[1],
+            1.0, CompositeDyna.plaminate(C, 1.0); cd=CompositeDyna.plaminate(CD, 1.0))[1]
+
+        # One ply against eq. 3.56: compliance* = Ψ' × compliance × Ψ, where the
+        # shear stress is shared equally between σ12 and σ21
+        o1, o2 = 0.3, 0.8
+        flexible = inv(laminate([0.0])[1:3,1:3])
+        damaged = inv(laminate([0.0]; Γ1=1-o1, Γ2=1-o2)[1:3,1:3])
+        @test damaged[1:2,1:2] ≈ Diagonal([1/o1, 1/o2])*flexible[1:2,1:2]*Diagonal([1/o1, 1/o2])
+        @test damaged[3,3] ≈ flexible[3,3]*(1/o1^2+1/o2^2)/2
+        @test_throws ErrorException laminate([0.0]; Γ1=1.0)
+
+        ori = [45.0, -30.0, 10.0]
+        C, CD = laminate(ori), laminate(ori; Γ1=0.6, Γ2=0.2)
+        sup = (2, 1, 0, 0, 1, 0, 0, 0)
+        model = CompositeDyna.geo(C, 10.0, 6.0, 1.0, 4, 4, sup...; ccd=CD, damage=(2, 3, 1, 2))
+        @test findall(model[6].damaged) == [2, 3, 6, 7]
+        @test frequencies(model, 6.0, 1.0, 1.0, 0.25) ≈ reference("damaged_freq.txt") rtol=FREQTOL
+        ref = permutedims(reshape(reference("damaged_STRES.txt"), 3, 2, 2, :), (4, 3, 2, 1))
+        @test relerr(stresses(model[6], C, CD, 2), ref) < TOL
+
+        # Damaging every element is the same as using the damaged laminate throughout
+        all_damaged = CompositeDyna.geo(C, 10.0, 6.0, 1.0, 4, 4, sup...; ccd=CD, damage=(1, 4, 1, 4))
+        @test all_damaged[1] ≈ CompositeDyna.geo(CD, 10.0, 6.0, 1.0, 4, 4, sup...)[1]
+        for damage in ((1, 5, 1, 1), (3, 2, 1, 1), (0, 1, 1, 1))
+            @test_throws ErrorException CompositeDyna.geo(C, 10.0, 6.0, 1.0, 4, 4, sup...; ccd=CD, damage=damage)
+        end
+
+        # Thesis table 5.6: first frequency of a damaged cantilever, 22×2 mesh, Γ2 = 0.1.
+        # The table is scaled as ω*a²*sqrt(12ρ/(E22*h²)), 100*sqrt(12) times freqfactor.
+        # Its 3×1 rows are left out: they equal the undamaged plate.
+        cantilever(ori, Γ1, damage) = CompositeDyna.geo(laminate(ori), 1000.0, 100.0, 1.0, 22, 2,
+            2, 0, 0, 0, 1, 0, 0, 0; ccd=laminate(ori; Γ1=Γ1, Γ2=0.1), damage=damage)
+        cross, angle = [0.0, 90.0, 0.0], [45.0, -45.0, 45.0]
+        for (ori, Γ1, damage, value) in ((cross, 0.1, (11, 12, 1, 2), 20.7486), (cross, 0.1, (10, 12, 1, 2), 20.6709),
+                (cross, 0.1, (10, 13, 1, 2), 20.6406), (cross, 0.9, (11, 12, 1, 2), 9.7818),
+                (cross, 0.9, (10, 12, 1, 2), 7.7794), (cross, 0.9, (10, 13, 1, 2), 7.2324),
+                (angle, 0.1, (10, 12, 1, 2), 5.8053), (angle, 0.9, (10, 12, 1, 2), 3.9422))
+            ω, _ = CompositeDyna.freevibration(cantilever(ori, Γ1, damage)[1:5]...; nmodes=1)
+            @test ω[1]*CompositeDyna.freqfactor(2, 100.0, 1.0, 1.0, 0.25)*100*sqrt(12) ≈ value atol=2e-4
+        end
+
+        for (name, Γ1) in (("mild", 0.1), ("heavy", 0.9))
+            gk, _, nbig, nsky, cht, mesh = cantilever(cross, Γ1, (10, 12, 1, 2))
+            stress = stresses(mesh, laminate(cross), laminate(cross; Γ1=Γ1, Γ2=0.1), 2)
+            gs = CompositeDyna.geostiffness(nbig, nsky, cht, mesh, stress, 1.0)
+            pcr, _ = CompositeDyna.buckling(gk, gs, nbig, nsky, cht; nmodes=3)
+            @test pcr*CompositeDyna.critfactor(2, 1000.0, 1.0, 1.0, 0.25) ≈ reference("damaged_$(name)_crit.txt") rtol=FREQTOL
+        end
+    end
 end
