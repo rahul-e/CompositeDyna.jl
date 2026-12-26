@@ -75,7 +75,42 @@ All three tables are in the tests.
   - `follower.f` only sees flutter if both modes are among the lowest 4, so it can miss the first one.
   - `follower.f` never stops if there is no flutter for P up to 1.0.
 
-## Next (choose one)
+## Next topic: effect of damage on vibration amplitude (paused 26 Dec 2026, nothing implemented)
+Goal: change in vibration amplitude under a **transverse harmonic force**, for different levels of damage.
+
+What we know:
+- The port has no damping, no transverse force and no nonlinear stiffness (only linear strain in K; nonlinear strain only in Kg).
+- One-mode estimate, 0/90/0 with the 3×1 patch (frequencies 20.85, mild 20.77, heavy 19.48), 1% damping, unchanged mode shape:
+  peak amplitude ×1.01 (mild) and ×1.15 (heavy); at the undamaged resonance ×0.93 and ×0.16. So compare whole response curves.
+- Small amplitudes need no harmonic balance (HBM): solve (K - ω²M + iωC)x = F on the full model.
+- Large amplitudes (roughly half the thickness or more) need von Kármán stiffness: cubic terms, plus quadratic ones for curved or
+  unsymmetric plates, reduced to a few modes with in-plane stretching included. Recompute them for each damage level.
+
+Packages reviewed (clones in `/media/rahul/Sussex/Projects`, both unchanged):
+- `HarmonicBalance.jl` (v0.5.2, 2022; Košata et al. 2022; source read, not run): finds all steady states and their stability.
+  Polynomial forces only, realistic for 2-3 modes. Needs damping and non-dimensional equations. May not install on Julia 1.13.5.
+  Its one-harmonic form gives the same boundaries as our Bolotin method.
+- `PyHBM-ToolBox` (run on small problems): follows the response curve with frequency, any nonlinear force, about 10 modes. Correct for
+  a linear and a Duffing oscillator. No stability check. Reports the mean deflection at twice its value, does not converge without an
+  external force, makes K symmetric (wrong for follower forces), needs NumPy 1.x. README says non-commercial, the licence is GPL.
+
+Proposed order:
+1. Linear response curves for each damage level (full model).
+2. Nonlinear stiffness for a few modes, with damage.
+3. Our own HBM and curve-following solver in Julia, with a stability check; written from the published method, not from PyHBM code.
+4. `HarmonicBalance.jl` as a check on one or two modes.
+
+Decisions needed (step 1 needs the first five):
+- [ ] Plate: layup, size, thickness, supports. Suggest a thesis table 5.6 plate, whose damaged frequencies are already checked.
+- [ ] Damage: patch sizes, positions and levels (Γ1, Γ2).
+- [ ] Force: at a point or spread over the plate, where, and how large.
+- [ ] Damping: value per mode, and whether damage increases it (the thesis model does not).
+- [ ] Output: point where amplitude is measured, frequency range, and whether to report peak, fixed frequency or both.
+- [ ] Is an in-plane load applied at the same time? It changes the frequencies.
+- [ ] Largest amplitude of interest relative to the thickness: decides whether steps 2 to 4 are needed.
+- [ ] Published results to check against, especially for step 2.
+
+## Other options
 - Damping in the follower force problem (Ravi Kumar et al. eq. 17; `dcfollowdamp/follower.f`).
 - Second-order combination resonance (thesis eq. 3.99 to 3.103), which `plane.f` does not have.
 
