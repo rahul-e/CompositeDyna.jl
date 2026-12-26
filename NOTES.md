@@ -45,6 +45,16 @@ Julia port of `plane.f` (`/media/rahul/Data/IITKGP/host/dcicomb`). Last updated 
   type is not stated there. For 45/-45/45 without damage: 12.8 here, 58.1 in the table; scaling by the frequencies in
   table 5.6 suggests about 14.
 
+## Udar and Datta (2006), tables III, V and VI (critical loads)
+All three tables are in the tests.
+- Table V: all 8 values reproduced by Julia and `plane.f`.
+- Table III: all 12 values reproduced by both. The inputs are not in the paper; these fit exactly: glass/epoxy E1=60.7,
+  E2=24.8, G=12.0, ν12=0.23, a/h=100, equal plies, load scaled by D0 = E1h³/(12(1-ν12ν21)) instead of E2h³.
+- Table VI: both values reproduced by Julia (isotropic, ν=0.3, b/h=100, 10×10 mesh). c/b=0.25 needs the load on the
+  mid-side node of element row 3, which `NTYPE=3` cannot do. For c/b=0.5 `plane.f` gives 25.676 instead of 25.648.
+- **Plane stress supports matter for partial and point loads.** `1 0 0 0` holds u along the left edge, so the load there
+  goes into the support. For a pair of equal opposite loads, as in table VI, use `0 0 0 0`.
+
 ## Next (choose one)
 - Follower-force matrices (`SQK.txt`, `SQKMT.txt`), used by a separate program.
 - Second-order combination resonance (thesis eq. 3.99 to 3.103), which `plane.f` does not have.

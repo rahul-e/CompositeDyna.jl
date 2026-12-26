@@ -357,4 +357,63 @@ end
             @test pcr*CompositeDyna.critfactor(2, 1000.0, 1.0, 1.0, 0.25) ≈ reference("damaged_$(name)_crit.txt") rtol=FREQTOL
         end
     end
+
+    # Udar and Datta (2006), Aircraft Engineering and Aerospace Technology 78(2),
+    # 107-119, "Present" columns: critical loads of square, simply supported plates.
+    # Inputs that the paper does not state were chosen to fit; see NOTES.md.
+    @testset "Udar and Datta (2006)" begin
+        a = 10.0
+        # First critical load times a/(E22*h³), for equal plies on an n×n mesh.
+        # edge(mesh) gives the nodal loads.
+        function critical(ori, material, h, n, edge; supports=(1, 0, 0, 0))
+            plies = length(ori)
+            C = CompositeDyna.composit(plies, ori, [h*(0.5-i/plies) for i=0:plies], material...)
+            gk, _, nbig, nsky, cht, mesh = CompositeDyna.geo(C, a, a, h, n, n, 1, 1, 1, 1, supports...)
+            stress, _ = CompositeDyna.planestress(mesh, edge(mesh), h, CompositeDyna.plaminate(C, h))
+            gs = CompositeDyna.geostiffness(nbig, nsky, cht, mesh, stress, h)
+            pcr, _ = CompositeDyna.buckling(gk, gs, nbig, nsky, cht; nmodes=1)
+            return pcr[1]*a/(material[2]*h^3)
+        end
+        uniform(mesh) = CompositeDyna.edgeload(mesh, 1, mesh.ny)[1]
+
+        # Glass/epoxy, a/h = 100, scaled by D0 = E11*h³/(12*(1-ν12*ν21))
+        @testset "Table III" begin
+            e1, e2, g, ν = 60.7, 24.8, 12.0, 0.23
+            scale = 12*(1-ν^2*e2/e1)*e2/e1
+            for (n, values) in ((4, (24.6225, 26.5042, 27.4580)), (6, (24.0646, 25.4828, 26.2209)),
+                    (8, (24.0054, 25.3313, 26.0242)), (10, (23.9924, 25.2938, 25.9742)))
+                for (θ, value) in zip((15.0, 30.0, 45.0), values)
+                    @test scale*critical([θ, -θ, θ], (e1, e2, ν, g, g, g), a/100, n, uniform) ≈ value atol=1e-4
+                end
+            end
+        end
+
+        # Cross-ply plates, for a/h = 10, 20, 50 and 100
+        @testset "Table V" begin
+            for (ori, values) in (([0.0, 90.0, 0.0], (22.0925, 31.0885, 35.2337, 35.9241)),
+                    ([0.0, 90.0, 90.0, 0.0], (23.2331, 31.5989, 35.3344, 35.9502)))
+                for (ratio, value) in zip((10, 20, 50, 100), values)
+                    @test critical(ori, (40.0, 1.0, 0.25, 0.6, 0.6, 0.5), a/ratio, 10, uniform) ≈ value atol=1e-4
+                end
+            end
+        end
+
+        # Pair of point loads on an isotropic plate, a/h = 100. No plane stress
+        # supports, so that the load on the left edge is not taken by a support.
+        @testset "Table VI" begin
+            g = 1/2.6
+            function midside(mesh)      # c/b = 0.25: mid-side nodes of element row 3
+                load = zeros(length(mesh.xnode), 2)
+                left, right = mesh.nelmat[21,8], mesh.nelmat[30,6]
+                @test mesh.ynode[left] ≈ mesh.ynode[right] ≈ a/4
+                load[left,1], load[right,1] = -1.0, 1.0
+                return load
+            end
+            centre(mesh) = CompositeDyna.edgeload(mesh, 3, 6)[1]    # c/b = 0.5
+            for (edge, value) in ((midside, 36.3069), (centre, 25.6478))
+                pcr = critical([0.0], (1.0, 1.0, 0.3, g, g, g), a/100, 10, edge; supports=(0, 0, 0, 0))
+                @test 12*(1-0.3^2)*pcr ≈ value atol=1e-4
+            end
+        end
+    end
 end
