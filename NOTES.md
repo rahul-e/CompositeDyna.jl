@@ -14,13 +14,16 @@ Julia port of `plane.f` (`/media/rahul/Data/IITKGP/host/dcicomb`). Last updated 
 - Dynamic instability (`src/DynamicInstability.jl`, Bolotin): matches `plane.f`, thesis table 5.5 and the exact
   answer for a uniformly loaded square plate. The lower bound is 0 once α + β/2 exceeds 1 (buckled).
   - `CreateModel.jl` runs it only if the number of Bolotin resonances in `data.in` is above 0.
-  - The tests take about a minute, mostly for this part and the 10×10 meshes.
+  - The tests take about two minutes (`test/follower.jl` can be run separately), mostly for this part and the 10×10 meshes.
 - Combination resonance (`src/CombinationResonance.jl`): first-order formula of `plane.f` (thesis eq. 3.84). Matches
   `plane.f`, and Floquet theory at β = 0.05.
   - It is a small-β formula. For mode 1 of the plate in `data.in` at α = 0.2, β = 1, its lower bound is 14% above Bolotin's.
   - `CreateModel.jl` runs it only if the number of combinations in `data.in` is above 0.
 - Damage (`Γ1`, `Γ2` in `composit`; `ccd`, `damage` in `geo`; `cd` in `planestress`): follows thesis eq. 3.57 for
   both the plate and the plane stress step. Reproduces thesis table 5.6 (2×2, 3×2, 4×2 patches, all layups).
+- Follower forces (`src/FollowerForce.jl`, thesis eq. 3.63): flutter and divergence loads. Replaces the dump files and
+  `follower.f`. Matches both, Beck's column, and published flutter loads (see Ravi Kumar et al. below). Tests in `test/follower.jl`.
+  - The plate in `data.in` is simply supported at x = a, so w is fixed on the loaded edge and the follower force has no effect.
 - Committed locally on branch `free-vibration-to-buckling`, not pushed to GitHub.
 
 ## Decisions and changes to `plane.f`
@@ -55,8 +58,25 @@ All three tables are in the tests.
 - **Plane stress supports matter for partial and point loads.** `1 0 0 0` holds u along the left edge, so the load there
   goes into the support. For a pair of equal opposite loads, as in table VI, use `0 0 0 0`.
 
+## Follower forces: Ravi Kumar et al. (2003), Int. J. Mech. Sci. 45, 1429
+- Use plane stress supports `0 0 0 0` to reproduce the paper; `1 0 0 0` changes partial-load results by up to about 10%.
+- Table 2 (isotropic): 51.63 and 26.92, paper 51.651 and 26.923, exact (Adali) 51.650 and 27.11.
+- Tables 3 and 4, distributed loads, 0/90/0 and 0/90/90/0: 25 of 28 reproduced. In the other three Julia finds an earlier
+  flutter: 0/90/0 C-F-S-S c/b=0.6 (22.3, paper 40.28) and 0.8 (23.9, paper 57.16), 0/90/90/0 C-F-S-S c/b=0.2 (49.8, paper 81.00).
+  The first was checked with `1 0 0 0` supports: it stays with a finer mesh, 80 modes and the full matrices.
+- 0/90: C-F-F-F distributed loads reproduced (5 of 5). C-F-S-S loads differ by up to 14%, not explained.
+- Concentrated loads (table 4, case 3): mostly not reproduced, not explained.
+- **The flutter load depends on how many modes are watched (`nlow`).** The model has no damping, so high modes can flutter at
+  low loads: 0/90/90/0 C-F-F-F with a central load c/b=0.2 gives 25.5 with 6 modes and 11.4 with 10 (modes near frequency 98,
+  also with a finer mesh). The default is 6, which reproduces the paper.
+- Faults in `plane.f`/`follower.f` (left as they are, by choice):
+  - `SQK` still holds the mass matrix when the load terms are added, so every ω² is too high by P. This does not
+    change the flutter load, but it shifts divergence loads (`follower(full).f`) and frequencies slightly.
+  - `follower.f` only sees flutter if both modes are among the lowest 4, so it can miss the first one.
+  - `follower.f` never stops if there is no flutter for P up to 1.0.
+
 ## Next (choose one)
-- Follower-force matrices (`SQK.txt`, `SQKMT.txt`), used by a separate program.
+- Damping in the follower force problem (Ravi Kumar et al. eq. 17; `dcfollowdamp/follower.f`).
 - Second-order combination resonance (thesis eq. 3.99 to 3.103), which `plane.f` does not have.
 
 ## Housekeeping

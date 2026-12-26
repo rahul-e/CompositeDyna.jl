@@ -17,5 +17,6 @@ include("PlaneStress.jl")
 include("Buckling.jl")
 include("DynamicInstability.jl")
 include("CombinationResonance.jl")
+include("FollowerForce.jl")
 
 end # module CompositeDyna

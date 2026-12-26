@@ -59,6 +59,9 @@ damage = Tuple(Int64(df[2+2*nlayers+6, col]) for col in ("x1", "x2", "x3", "x4")
 omega1::Float64=df[2+2*nlayers+7, "x1"]
 omega2::Float64=df[2+2*nlayers+7, "x2"]
 
+# Read follower force parameter (0 = load keeps its direction, 1 = turns with the plate)
+follower::Float64=df[2+2*nlayers+8, "x1"]
+
 # Read loading type and patch size for the plane stress analysis
 ntype::Int64=df[2+2*nlayers+9, "x1"]
 npatch::Int64=df[2+2*nlayers+10, "x1"]
@@ -133,4 +136,29 @@ if ncomb>0
     end
 else
     println("Combination resonance skipped: the number of combinations in data.in is 0")
+end
+
+# Follower force: edge loads that cause flutter and divergence
+if follower!=0.0
+    println("Computing follower force instability for parameter = ", follower)
+    kf = CompositeDyna.followerstiffness(nbig, mesh, load; ratio=follower)
+    if all(iszero, kf)
+        println("The follower force has no effect: w is fixed along the loaded edges")
+    end
+    ωf, κf = CompositeDyna.followermodal(gk, gm, gs, kf, nbig, nsky, cht)
+    # Beck's column flutters at about 8 times its buckling load, so search up to 20 times
+    pmax = 20.0*pcr[1]
+    flutter, divergence = CompositeDyna.followercritical(ωf, κf, pmax; nsteps=2000)
+    if isfinite(flutter[1])
+        println("Flutter load : ", flutter[1]*crit, "  ( ", flutter[1], " )  at frequency ", flutter[2]*freqn, "  ( ", flutter[2], " )")
+    else
+        println("No flutter up to ", pmax*crit, " (20 times the critical buckling load)")
+    end
+    if isfinite(divergence[1])
+        println("Divergence load : ", divergence[1]*crit, "  ( ", divergence[1], " )")
+    else
+        println("No divergence up to ", pmax*crit, " (20 times the critical buckling load)")
+    end
+else
+    println("Follower force skipped: the follower force parameter in data.in is 0")
 end
